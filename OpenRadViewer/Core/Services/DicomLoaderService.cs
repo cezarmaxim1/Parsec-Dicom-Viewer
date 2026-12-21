@@ -627,7 +627,9 @@ public class DicomLoaderService
                 {
                     SortSlices(se.Slices);
 
-                    string commentSummary = FormatSpineCommentsSummary(se.Slices.Select(s => s.ImageComments));
+                    // RadAI series carry a research disclaimer in ImageComments; it is not a spine level label
+                    string commentSummary = FormatSpineCommentsSummary(se.Slices.Select(s => s.ImageComments)
+                        .Where(c => !c.StartsWith("RadAI", StringComparison.OrdinalIgnoreCase)));
                     if (!string.IsNullOrWhiteSpace(commentSummary) && !se.SeriesDescription.Contains(commentSummary, StringComparison.OrdinalIgnoreCase))
                     {
                         se.SeriesDescription = $"{se.SeriesDescription} ({commentSummary})";
@@ -645,6 +647,30 @@ public class DicomLoaderService
         }
 
         return patientsMap.Values.ToList();
+    }
+
+    /// <summary>
+    /// Reads a text element of the RadAI private block (creator "RADAI", group 0011): 0x01 is the full report,
+    /// 0x02 the JSON list of nodules drawn on the image.
+    /// </summary>
+    private static string ReadRadAiText(DicomDataset ds, int elementByte)
+    {
+        try
+        {
+            // AI-NOTE: fo-dicom binds private elements to their creator, so a DicomTag built without "RADAI" never
+            // matches; the element is found by group, creator and element byte instead. In implicit-VR files it has no
+            // stored VR and arrives as raw bytes (UN), so the text is decoded from the buffer.
+            var element = ds.OfType<DicomElement>().FirstOrDefault(i =>
+                i.Tag.Group == 0x0011 && (i.Tag.Element & 0x00FF) == elementByte && i.Tag.Element >= 0x1000 &&
+                string.Equals(i.Tag.PrivateCreator?.Creator?.Trim(), "RADAI", StringComparison.OrdinalIgnoreCase));
+            if (element != null)
+            {
+                string text = System.Text.Encoding.UTF8.GetString(element.Buffer.Data).TrimEnd('\0', ' ');
+                return elementByte == 0x01 ? text.Replace("\r\n", "\n").Replace("\n", Environment.NewLine) : text;
+            }
+        }
+        catch { }
+        return string.Empty;
     }
 
     public static DicomSliceModel ParseSliceMetadata(DicomDataset ds, string filePath, int frameIndex = 0)
@@ -679,6 +705,22 @@ public class DicomLoaderService
             SequenceName = ds.GetSingleValueOrDefault(DicomTag.SequenceName, ""),
             ImageComments = CleanDicomString(ds.GetSingleValueOrDefault(DicomTag.ImageComments, ""))
         };
+
+        // RadAI lung-nodule series carry their text report in a private tag; only those images are checked
+        if (slice.ImageComments.StartsWith("RadAI", StringComparison.OrdinalIgnoreCase))
+        {
+            slice.AiReport = ReadRadAiText(ds, 0x01);
+            string nodulesJson = ReadRadAiText(ds, 0x02);
+            if (nodulesJson.Length > 0)
+            {
+                try
+                {
+                    slice.AiNodules = System.Text.Json.JsonSerializer.Deserialize<List<AiNoduleText>>(nodulesJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
+                }
+                catch { }
+            }
+        }
 
         // Check sequences for multi-frame functional groups (Siemens, Philips, modern DICOM MR/CT enhanced)
         DicomDataset? frameItem = null;

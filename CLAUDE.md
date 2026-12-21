@@ -337,6 +337,7 @@ The main toolbar doubles as the title bar. It is one row of capsule groups, whic
 ### Custom Title Bar
 Used by `MainWindow`, `DatabaseWindow`, and `PacsSearchWindow`. Their toolbars replace the native title bar:
 - `CustomTitleBar.Attach(window, RootGrid, dragArea)` applies `WindowChrome` with `CaptionHeight="0"`, so toolbar content stays normal WPF. The drag area starts a native caption drag (`WM_NCLBUTTONDOWN`) to keep Aero Snap and drag-to-restore, and double-click maximizes or restores.
+- After the first render it invalidates the whole window (`RedrawAll`). The first frame can be lost on show, and WPF then repaints only changed regions, leaving labels and controls blank until a resize. `GlassFrameThickness` is 0, and the dark title bar is applied once, from the constructor.
 - It insets the root element while maximized, because a maximized chrome window extends past the screen edge. It ignores mouse events routed from popups.
 - `WindowControlsBar` holds the minimize, maximize/restore, and close buttons.
 - `MainWindow.ToggleFullScreen` must leave `Maximized` before setting `WindowStyle.None`, or the taskbar stays visible.
@@ -350,6 +351,26 @@ Used by `MainWindow`, `DatabaseWindow`, and `PacsSearchWindow`. Their toolbars r
   - Length line: white, turning orange with round handles when selected, with a dark pill label.
 - **Measurement editing:** the handles of the selected measurement resize it even while a drawing tool is active. Clicking an outline or the centre grip selects and moves it instead of starting a new one.
 - **Menu toggles:** a checkable `MenuItem` with a `Click` handler must bind `IsChecked` with `Mode=OneWay` and must not set `IsCheckable`, or each click toggles twice.
+
+### Lung Nodules (AI) — RadAI integration
+- **Public since 2026-12-21, by the user's decision** (until then local only). It may go into the public edition with the other changes; the CFR header and the doctor names still never do.
+- `Extras → Lung Nodules (AI)...` opens `LungNodulesWindow`. It runs the separate Python project RadAI (`F:\RadAI`, path saved in `%AppData%\Parsec
+adai_path.txt`) through `RadAiService`: `.venv\Scripts\python.exe Torace
+oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
+- Database right-click `Lung Nodules (AI)...` opens `LungNodulesQueueWindow`: the selected studies run one after another from their Database folders, without opening them. Series "Automatic" omits `--series-uid` and RadAI chooses. A failed study does not stop the queue; studies added while it runs are picked up.
+- `RadAiService.RunAsync` allows one run at a time (`RunLock`); a second one waits.
+- Progress shows in Parsec's status bar (`IsAiRunning`, `AiProgressText`) and on the taskbar buttons (`TaskbarProgress`).
+- After a run, `RadAiService.AttachToDatabase` copies the AI series into the Database folder of the study (a study opened from PACS is analysed in the PACS cache) and `DatabaseService.SyncRadAiSeries` lists it in the record, also when the Database window opens.
+- The series list uses RadAI's own rules (axial CT, ≥ 60 images, ≤ 2.5 mm, no bone/MIP/reformat). The open series is preselected when it qualifies.
+- Progress comes from `@@PROGRESS <pct> <step>` lines; the bar creeps during the long detection step. Cancel kills the Python process tree. `@@RESULT` and `@@AISERIES` give the output and the AI series folder.
+- RadAI copies the AI series into `<study folder>\RadAI_AI_S<n>`; `MainViewModel.AddDerivedSeriesAfterAsync` loads it into the open study right after the analysed series, replacing a previous run.
+- RadAI stores two texts in its private block (creator `RADAI`, group 0011), as UTF-8 bytes (VR OB) so diacritics survive any SpecificCharacterSet:
+  - `xx01`: the full report, in every AI image → `DicomSliceModel.AiReport` → **Copy report** button top right.
+  - `xx02`: JSON `[{"id":"N7","text":"Nodul pulmonar solid, ..."}]` for the nodules drawn on that image → `AiNodules` → one **Copy N7** button per nodule.
+  - fo-dicom binds private elements to their creator, so `ReadRadAiText` finds them by group, creator and element byte; a `DicomTag` built without the creator never matches.
+  - Only images whose ImageComments start with `RadAI` are checked, and that comment is kept out of the series name.
+- Patient data stays on the computer. A study opened with Open from PACS lives in the PACS cache, so its AI series is deleted with the cache.
+- RadAI changes that Parsec relies on: `--series-uid`, the `@@` lines, the `RADAI` report tag, `ImageComments` starting with `RadAI`, and `Lung Nodules` in the series description (`1.25mm Lung Nodules RadAI`; older runs `Lung Nodules AI - ...`).
 
 ### Local Database Window
 - **Size column:** stored as `SizeBytes`. Older records are measured once by `BackfillSizes`.
@@ -386,6 +407,7 @@ Used by `MainWindow`, `DatabaseWindow`, and `PacsSearchWindow`. Their toolbars r
    - Length Ruler (`L`), Ellipse ROI with Area & Mean HU (`E`), Rectangle ROI (`U`), Angle (`A`), Insall-Salvati Ratio, Arrow (`Y`), Pencil (`P`), Text Annotation (`T`).
 6. **Extras Dropdown (`Extras ▾`):**
    - Vertebral Body Labeling (Spine Lumbar L5–L1, Thoracic T12–T1, Cervical C7–C1).
+   - Lung Nodules (AI), see below.
    - Adrenal CT Washout Calculator.
    - Classification Scales:
      - Pfirrmann (Lumbar intervertebral disc degeneration)

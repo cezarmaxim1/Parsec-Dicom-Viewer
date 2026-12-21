@@ -94,12 +94,6 @@ public partial class MainWindow : Window
         ViewModel.PropertyChanged += OnMainWindowViewModelPropertyChanged;
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        DarkWindowHelper.ApplyDarkTitleBar(this);
-    }
-
     private void OnOpenTransformMenu(object sender, RoutedEventArgs e)
     {
         if (BtnTransformMenu.ContextMenu != null)
@@ -917,6 +911,38 @@ public partial class MainWindow : Window
             {
                 yield return childOfChild;
             }
+        }
+    }
+
+    private LungNodulesWindow? _lungNodulesWindow;
+
+    private void OnOpenLungNodules(object sender, RoutedEventArgs e)
+    {
+        if (_lungNodulesWindow != null && _lungNodulesWindow.IsLoaded)
+        {
+            _lungNodulesWindow.Activate();
+            return;
+        }
+
+        var (_, study, current) = ViewModel.GetCurrentPatientContext();
+        if (study == null)
+        {
+            MessageBox.Show(this, "Open a chest CT study first.", "Lung Nodules", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _lungNodulesWindow = new LungNodulesWindow(ViewModel, study, current) { Owner = this };
+        _lungNodulesWindow.Closed += (s, args) => _lungNodulesWindow = null;
+        _lungNodulesWindow.Show();
+    }
+
+    private void OnShowLungNodulesProgress(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (LungNodulesQueueWindow.ShowIfRunning()) return;
+        if (_lungNodulesWindow != null)
+        {
+            if (_lungNodulesWindow.WindowState == WindowState.Minimized) _lungNodulesWindow.WindowState = WindowState.Normal;
+            _lungNodulesWindow.Activate();
         }
     }
 

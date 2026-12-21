@@ -41,6 +41,10 @@ public class DicomSliceModel
     public string MagneticFieldStrength { get; set; } = string.Empty; // FS (e.g. 1.5T, 3T)
     public string SequenceName { get; set; } = string.Empty;
     public string ImageComments { get; set; } = string.Empty; // e.g. "L1", "L1/L2", "L5/S1"
+    /// <summary>Full RadAI text report stored in the AI series images (private tag RADAI 0011,xx01); empty otherwise.</summary>
+    public string AiReport { get; set; } = string.Empty;
+    /// <summary>RadAI nodules drawn on this image, each with a ready report sentence (private tag RADAI 0011,xx02).</summary>
+    public List<AiNoduleText> AiNodules { get; set; } = new();
     public double? DiffusionBValue { get; set; }
     public string AcquisitionTime { get; set; } = string.Empty;
     public int TemporalPosition { get; set; }
@@ -95,3 +99,6 @@ public class DicomSliceModel
         return letterZ;
     }
 }
+
+/// <summary>One RadAI nodule on an image: its label (N1, N2...) and a report sentence.</summary>
+public sealed record AiNoduleText(string Id, string Text);

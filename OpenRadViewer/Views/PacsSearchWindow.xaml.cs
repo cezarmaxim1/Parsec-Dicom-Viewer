@@ -60,12 +60,6 @@ public partial class PacsSearchWindow : Window
         };
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        DarkWindowHelper.ApplyDarkTitleBar(this);
-    }
-
     private void PopulateServerLocations()
     {
         bool prevResetting = _isResetting;

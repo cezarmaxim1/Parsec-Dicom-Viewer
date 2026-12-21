@@ -43,6 +43,16 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private int _gridRows = 1;
 
+    /// <summary>Lung Nodules (RadAI) progress in the status bar, separate from the loading bar.</summary>
+    [ObservableProperty]
+    private bool _isAiRunning;
+
+    [ObservableProperty]
+    private double _aiProgressPercent;
+
+    [ObservableProperty]
+    private string _aiProgressText = string.Empty;
+
     [ObservableProperty]
     private int _gridColumns = 1;
 
@@ -205,6 +215,32 @@ public partial class MainViewModel : ObservableObject
             var vp = Viewports[i];
             _manualSliceOffsets[vp.ViewportIndex] = vp.CurrentSliceIndex - activeIdx;
         }
+    }
+
+    /// <summary>
+    /// Loads a derived series folder (the RadAI Lung Nodules series) into the open study and places it right after
+    /// the series it was computed from. A series previously loaded from the same folder is replaced.
+    /// </summary>
+    public async Task AddDerivedSeriesAfterAsync(string folder, SeriesModel source)
+    {
+        string prefix = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        bool FromFolder(SeriesModel s) => s.Slices.Any(sl => sl.FilePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+        foreach (var g in GroupedPatientStudies)
+            foreach (var old in g.SeriesList.Where(FromFolder).ToList()) g.SeriesList.Remove(old);
+        foreach (var p in Patients)
+            foreach (var st in p.Studies)
+                foreach (var old in st.Series.Where(FromFolder).ToList()) st.Series.Remove(old);
+
+        await ScanPathsAsync(new[] { folder }, appendToCurrentStudy: true);
+
+        var group = GroupedPatientStudies.FirstOrDefault(g => g.SeriesList.Contains(source));
+        var added = group?.SeriesList.FirstOrDefault(FromFolder);
+        if (group == null || added == null) return;
+        int from = group.SeriesList.IndexOf(added);
+        int to = group.SeriesList.IndexOf(source) + 1;
+        if (from > to) group.SeriesList.Move(from, to);
+        else if (from < to - 1) group.SeriesList.Move(from, to - 1);
     }
 
     public void DuplicateActiveRoiToOtherSeries()
@@ -2613,7 +2649,8 @@ public partial class MainViewModel : ObservableObject
             {
                 series.BaseSeriesDescription = series.SeriesDescription;
             }
-            string commentSummary = DicomLoaderService.FormatSpineCommentsSummary(series.Slices.Select(s => s.ImageComments));
+            string commentSummary = DicomLoaderService.FormatSpineCommentsSummary(series.Slices.Select(s => s.ImageComments)
+                .Where(c => !c.StartsWith("RadAI", StringComparison.OrdinalIgnoreCase)));
             if (!string.IsNullOrWhiteSpace(commentSummary) && !series.BaseSeriesDescription.Contains(commentSummary, StringComparison.OrdinalIgnoreCase))
             {
                 series.SeriesDescription = $"{series.BaseSeriesDescription} ({commentSummary})";

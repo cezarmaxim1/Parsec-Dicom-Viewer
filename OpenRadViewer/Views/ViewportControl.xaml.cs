@@ -3016,6 +3016,33 @@ public partial class ViewportControl : UserControl
         return new Point(p1.X + t * (p2.X - p1.X), p1.Y + t * (p2.Y - p1.Y));
     }
 
+    private void OnCopyAiReportClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        string report = ViewModel?.AiReport ?? string.Empty;
+        if (report.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(report);
+            var mainVm = GetMainViewModel();
+            if (mainVm != null) mainVm.StatusMessage = "Lung Nodules report copied to the clipboard.";
+        }
+        catch { }
+    }
+
+    private void OnCopyAiNoduleClicked(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not FrameworkElement fe || fe.Tag is not string sentence || sentence.Length == 0) return;
+        try
+        {
+            Clipboard.SetText(sentence);
+            var mainVm = GetMainViewModel();
+            if (mainVm != null) mainVm.StatusMessage = "Nodule sentence copied to the clipboard.";
+        }
+        catch { }
+    }
+
     private void OnCloseViewportClicked(object sender, RoutedEventArgs e)
     {
         e.Handled = true;

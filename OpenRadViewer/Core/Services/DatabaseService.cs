@@ -924,6 +924,75 @@ public class DatabaseService
         return updated;
     }
 
+    /// <summary>
+    /// Lists in each record the Lung Nodules AI series that RadAI wrote into its folder (RadAI_AI_S*), and drops AI series
+    /// whose folder is gone or was replaced by a newer run. Reads the disk, so call it off the UI thread.
+    /// studyUid limits the check to one study. Returns true if any record was updated.
+    /// </summary>
+    public static bool SyncRadAiSeries(string? studyUid = null)
+    {
+        var found = new Dictionary<string, List<DatabaseSeriesRecord>>(StringComparer.Ordinal);
+        foreach (var rec in LoadRecords())
+        {
+            if (studyUid != null && !string.Equals(rec.StudyInstanceUid, studyUid, StringComparison.Ordinal)) continue;
+            if (string.IsNullOrWhiteSpace(rec.FolderPath) || !Directory.Exists(rec.FolderPath)) continue;
+            var list = new List<DatabaseSeriesRecord>();
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories(rec.FolderPath, "RadAI_AI_S*"))
+                {
+                    var files = Directory.GetFiles(dir, "AI*.dcm");
+                    if (files.Length == 0) continue;
+                    try
+                    {
+                        var ds = DicomFile.Open(files[0], FileReadOption.SkipLargeTags).Dataset;
+                        list.Add(new DatabaseSeriesRecord
+                        {
+                            SeriesInstanceUid = ds.GetSingleValueOrDefault(DicomTag.SeriesInstanceUID, string.Empty),
+                            SeriesNumber = ds.GetSingleValueOrDefault(DicomTag.SeriesNumber, 0),
+                            Modality = ds.GetSingleValueOrDefault(DicomTag.Modality, "CT"),
+                            Description = ds.GetSingleValueOrDefault(DicomTag.SeriesDescription, "Lung Nodules RadAI"),
+                            Date = ds.GetSingleValueOrDefault(DicomTag.SeriesDate, string.Empty),
+                            Time = ds.GetSingleValueOrDefault(DicomTag.SeriesTime, string.Empty),
+                            ImageCount = files.Length
+                        });
+                    }
+                    catch { }
+                }
+            }
+            catch { continue; }
+            found[rec.StudyInstanceUid] = list;
+        }
+        if (found.Count == 0) return false;
+
+        // "1.25mm Lung Nodules RadAI" (older runs: "Lung Nodules AI - <source series>")
+        static bool IsAi(DatabaseSeriesRecord s) => s.Description.Contains("Lung Nodules", StringComparison.OrdinalIgnoreCase);
+        bool updated = false;
+        UpdateRecords(all =>
+        {
+            foreach (var rec in all)
+            {
+                if (!found.TryGetValue(rec.StudyInstanceUid, out var onDisk)) continue;
+                var current = rec.Series.Where(IsAi).Select(s => s.SeriesInstanceUid).ToHashSet(StringComparer.Ordinal);
+                var wanted = onDisk.Select(s => s.SeriesInstanceUid).ToHashSet(StringComparer.Ordinal);
+                if (current.SetEquals(wanted)) continue;
+                rec.Series.RemoveAll(s => IsAi(s) && !wanted.Contains(s.SeriesInstanceUid));
+                foreach (var s in onDisk.Where(s => !current.Contains(s.SeriesInstanceUid)))
+                {
+                    // right after the series it was made from (AI series number = 9000 + source number)
+                    int at = rec.Series.FindIndex(x => x.SeriesNumber == s.SeriesNumber - 9000);
+                    rec.Series.Insert(at < 0 ? rec.Series.Count : at + 1, s);
+                }
+                rec.SeriesCount = rec.Series.Count;
+                rec.TotalImages = rec.Series.Sum(s => s.ImageCount);
+                rec.SizeBytes = GetFolderSizeBytes(rec.FolderPath);
+                updated = true;
+            }
+            return updated;
+        });
+        return updated;
+    }
+
     public static long GetDatabaseTotalSizeBytes()
     {
         try

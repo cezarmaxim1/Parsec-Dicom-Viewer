@@ -212,6 +212,7 @@
                     <MenuItem Header="Send to PACS..." Click="OnSendToPacsClick" FontWeight="SemiBold" Foreground="#F5AF28" />
                     <MenuItem Header="Reviewed (Space)" Click="OnToggleReviewed" />
                     <MenuItem Header="Edit Notes..." Click="OnEditNotes" Foreground="#F5AF28" />
+                    <MenuItem Header="Lung Nodules (AI)..." Click="OnLungNodules" ToolTip="Analyse the selected CT studies with RadAI, one after another, without opening them" />
                     <Separator />
                     <MenuItem Header="Delete from Database (Del)" Click="OnDeleteStudy" Foreground="#FF5252" />
                 </ContextMenu>

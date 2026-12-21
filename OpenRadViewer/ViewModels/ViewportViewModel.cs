@@ -358,8 +358,17 @@ public partial class ViewportViewModel : ObservableObject
             return OpenRadViewer.Core.Services.PatientInfoHelper.FormatIdAndAge(id, bDate, pAge);
         }
     }
-    public string SliceCommentOverlay => !string.IsNullOrWhiteSpace(CurrentSlice?.ImageComments) ? CurrentSlice.ImageComments.Trim().Replace("/", "-") : "";
+    // RadAI marks its AI images with an ImageComments starting "RadAI"; that marker is not shown
+    public string SliceCommentOverlay => !string.IsNullOrWhiteSpace(CurrentSlice?.ImageComments) &&
+                                         !CurrentSlice.ImageComments.TrimStart().StartsWith("RadAI", StringComparison.OrdinalIgnoreCase)
+        ? CurrentSlice.ImageComments.Trim().Replace("/", "-") : "";
     public string StudyDate => CurrentSeries?.StudyDate ?? "";
+
+    /// <summary>RadAI text report of the displayed series (same in every image of the AI series), or empty.</summary>
+    public string AiReport => CurrentSeries?.Slices.FirstOrDefault(s => !string.IsNullOrEmpty(s.AiReport))?.AiReport ?? string.Empty;
+    public bool HasAiReport => AiReport.Length > 0;
+    /// <summary>RadAI nodules drawn on the displayed image, each copied separately as one report sentence.</summary>
+    public IReadOnlyList<AiNoduleText> AiNodulesOnSlice => CurrentSlice?.AiNodules ?? (IReadOnlyList<AiNoduleText>)Array.Empty<AiNoduleText>();
     public string SeriesDescription => CurrentSeries?.SeriesDescription ?? "";
     public string Modality => CurrentSeries?.Modality ?? "";
     public int SeriesNumber => CurrentSeries?.SeriesNumber ?? 0;
@@ -769,6 +778,9 @@ public partial class ViewportViewModel : ObservableObject
         OnPropertyChanged(nameof(PatientIdAndAgeOverlay));
         OnPropertyChanged(nameof(SliceCommentOverlay));
         OnPropertyChanged(nameof(StudyDate));
+        OnPropertyChanged(nameof(AiReport));
+        OnPropertyChanged(nameof(HasAiReport));
+        OnPropertyChanged(nameof(AiNodulesOnSlice));
         OnPropertyChanged(nameof(SeriesDescription));
         OnPropertyChanged(nameof(Modality));
         OnPropertyChanged(nameof(SeriesNumber));

@@ -67,6 +67,7 @@ F:\Rad\
     │       ├── PacsService.cs          # DICOM DIMSE client & C-STORE SCP listener
     │       ├── PacsModels.cs           # PACS configs, filter matching, SCP service
     │       ├── ParsecPacsSyncService.cs# HTTP sync with ParsecPACS: notes (newest edit wins) and reviewed status
+    │       ├── RadAiService.cs         # Runs the external RadAI lung-nodule pipeline (Python) with progress
     │       ├── ArchiveExtractionService.cs # Opens .zip, .rar, .7z, .tar, .gz archives
     │       ├── D3D11VolumeRenderer.cs  # Direct3D 11 GPU raymarching engine
     │       ├── VolumeRenderingShader.hlsl # HLSL raymarching compute/pixel shader
@@ -106,6 +107,9 @@ F:\Rad\
         ├── VoiceSettingsDialog.xaml / .cs # Gemini key & model, custom rules, reference reports
         ├── UrgReportMetadataDialog.cs # Emergency report header fields
         ├── NotesEditDialog.cs     # Local study notes editor
+        ├── LungNodulesWindow.xaml / .cs # Lung Nodules (AI): series and risk choice, RadAI progress, report
+        ├── LungNodulesQueueWindow.xaml / .cs # Lung Nodules (AI) queue from the Database: several studies, one after another
+        ├── TaskbarProgress.cs        # Progress on the taskbar buttons of the open Parsec windows
         ├── AdrenalWashoutWindow.xaml / .cs # Adrenal CT washout percentage calculator
         ├── BosniakClassificationWindow.xaml / .cs # Bosniak classification viewer
         ├── FazekasClassificationWindow.xaml / .cs # Fazekas classification viewer

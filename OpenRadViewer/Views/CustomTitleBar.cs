@@ -25,6 +25,13 @@ public static class CustomTitleBar
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
 
+    private const uint RDW_INVALIDATE = 0x0001;
+    private const uint RDW_ALLCHILDREN = 0x0080;
+    private const uint RDW_FRAME = 0x0400;
+
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hwnd, IntPtr rectUpdate, IntPtr regionUpdate, uint flags);
+
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
@@ -38,11 +45,12 @@ public static class CustomTitleBar
             CaptionHeight = 0,
             ResizeBorderThickness = new Thickness(5),
             CornerRadius = new CornerRadius(0),
-            GlassFrameThickness = new Thickness(0, 0, 0, 1),
+            GlassFrameThickness = new Thickness(0),
             UseAeroCaptionButtons = false
         });
 
         window.SourceInitialized += (_, _) => UpdateMaximizedInset(window, root);
+        window.ContentRendered += (_, _) => RedrawAll(window);
         window.StateChanged += (_, _) => UpdateMaximizedInset(window, root);
         dragArea.MouseLeftButtonDown += (_, e) => OnDragAreaMouseDown(window, e);
     }
@@ -60,6 +68,17 @@ public static class CustomTitleBar
         else
         {
             SystemCommands.MaximizeWindow(window);
+        }
+    }
+
+    // AI-NOTE: The first frame of a WindowChrome window can be lost on show. WPF then repaints only the
+    // regions that change, so static content stays blank until a resize. A full invalidate repaints it all.
+    private static void RedrawAll(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
         }
     }
 

@@ -52,9 +52,38 @@ public static class ArchiveExtractionService
         {
             Directory.CreateDirectory(targetDir);
 
+            string? gunzipped = null;
+            try
+            {
             await Task.Run(() =>
             {
                 string ext = Path.GetExtension(archivePath).ToLowerInvariant();
+                string source = archivePath;
+
+                // .gz / .tgz: SharpCompress cannot open a gzipped tar as an archive
+                // ("Cannot determine compressed stream type"), so un-gzip first.
+                // A tar inside goes on to SharpCompress; anything else (x.dcm.gz) is one file.
+                if (ext is ".gz" or ".tgz")
+                {
+                    Directory.CreateDirectory(TempArchivesRoot);
+                    gunzipped = Path.Combine(TempArchivesRoot, $"gunzip_{Guid.NewGuid():N}.tmp");
+                    using (var input = File.OpenRead(archivePath))
+                    using (var gz = new GZipStream(input, CompressionMode.Decompress))
+                    using (var output = File.Create(gunzipped))
+                        gz.CopyTo(output);
+
+                    if (!IsTar(gunzipped))
+                    {
+                        string inner = ext == ".tgz" ? safeName + ".tar" : Path.GetFileNameWithoutExtension(archivePath);
+                        foreach (char c in Path.GetInvalidFileNameChars()) inner = inner.Replace(c, '_');
+                        if (string.IsNullOrWhiteSpace(inner)) inner = "file";
+                        File.Move(gunzipped, Path.Combine(targetDir, inner));
+                        gunzipped = null;
+                        progress?.Report((1, 1, $"Dezarhivare {Path.GetFileName(archivePath)} (1/1)..."));
+                        return;
+                    }
+                    source = gunzipped;
+                }
 
                 // 1. Try fast native .NET ZipArchive for .zip with entry-by-entry progress
                 if (ext == ".zip")
@@ -90,7 +119,7 @@ public static class ArchiveExtractionService
                 }
 
                 // 2. Extract with SharpCompress (handles RAR, 7z, TAR, GZ, and fallback ZIP)
-                using var archive = ArchiveFactory.OpenArchive(archivePath);
+                using var archive = ArchiveFactory.OpenArchive(source);
                 var entries = archive.Entries.Where(e => !e.IsDirectory).ToList();
                 int total = entries.Count;
                 int current = 0;
@@ -120,6 +149,11 @@ public static class ArchiveExtractionService
                     }
                 }
             }, ct);
+            }
+            finally
+            {
+                if (gunzipped != null) try { File.Delete(gunzipped); } catch { }
+            }
 
             // Verify if at least one file was extracted
             if (Directory.Exists(targetDir) && Directory.EnumerateFileSystemEntries(targetDir).Any())
@@ -139,6 +173,20 @@ public static class ArchiveExtractionService
             catch { }
             return null;
         }
+    }
+
+    /// <summary>True when the file has the POSIX tar magic "ustar" at offset 257.</summary>
+    private static bool IsTar(string path)
+    {
+        try
+        {
+            using var fs = File.OpenRead(path);
+            if (fs.Length < 262) return false;
+            var buf = new byte[5];
+            fs.Seek(257, SeekOrigin.Begin);
+            return fs.Read(buf, 0, 5) == 5 && buf[0] == 'u' && buf[1] == 's' && buf[2] == 't' && buf[3] == 'a' && buf[4] == 'r';
+        }
+        catch { return false; }
     }
 
     /// <summary>
@@ -180,7 +228,7 @@ public static class ArchiveExtractionService
                 exePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Parsec.exe");
             if (!File.Exists(exePath)) return;
 
-            string[] exts = { ".zip", ".rar", ".7z", ".tar", ".gz" };
+            string[] exts = { ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz" };
             foreach (var ext in exts)
             {
                 using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey($@"Software\Classes\SystemFileAssociations\{ext}\shell\Parsec");

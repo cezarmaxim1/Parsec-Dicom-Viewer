@@ -43,12 +43,6 @@ public partial class DatabaseWindow : Window
         Closed += (_, _) => DatabaseService.IndexFileChanged -= OnIndexFileChanged;
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        DarkWindowHelper.ApplyDarkTitleBar(this);
-    }
-
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         ReloadDatabase();
@@ -58,6 +52,9 @@ public partial class DatabaseWindow : Window
 
         // Older records have no stored size either; it is measured from the study folder once
         updated |= await Task.Run(DatabaseService.BackfillSizes);
+
+        // Lung Nodules AI series written into a study folder by RadAI are listed with the study's series
+        updated |= await Task.Run(() => DatabaseService.SyncRadAiSeries());
 
         // Notes changed on the server, or saved here while it was down, are compared by edit time
         _ = Task.Run(() => ParsecPacsSyncService.SyncAllRecordNotesAsync(ParsecPacsSyncService.GetNoteHosts()));
@@ -76,15 +73,29 @@ public partial class DatabaseWindow : Window
         {
             var latest = DatabaseService.LoadRecords();
             bool changed = false;
+            bool seriesChanged = false;
             foreach (var record in _allRecords)
             {
                 var current = latest.FirstOrDefault(r => r.StudyInstanceUid == record.StudyInstanceUid);
-                if (current == null || current.PatientComments == record.PatientComments) continue;
-                record.PatientComments = current.PatientComments;
-                record.PatientCommentsUpdatedAt = current.PatientCommentsUpdatedAt;
-                changed = true;
+                if (current == null) continue;
+                if (current.PatientComments != record.PatientComments)
+                {
+                    record.PatientComments = current.PatientComments;
+                    record.PatientCommentsUpdatedAt = current.PatientCommentsUpdatedAt;
+                    changed = true;
+                }
+                // A Lung Nodules run adds its AI series to the record while this window is open
+                if (!current.Series.Select(s => s.SeriesInstanceUid).SequenceEqual(record.Series.Select(s => s.SeriesInstanceUid)))
+                {
+                    record.Series = current.Series;
+                    record.SeriesCount = current.SeriesCount;
+                    record.TotalImages = current.TotalImages;
+                    record.SizeBytes = current.SizeBytes;
+                    changed = seriesChanged = true;
+                }
             }
             if (changed) GridStudies.Items.Refresh();
+            if (seriesChanged) OnStudySelectionChanged(GridStudies, null!);
         });
     }
 
@@ -510,6 +521,13 @@ public partial class DatabaseWindow : Window
             bool state = selected[0].IsReviewed;
             TxtStatus.Text = $"{selected.Count} studii marcate ca: {(state ? "VERIFICAT (✓)" : "NEVERIFICAT")}";
         }
+    }
+
+    private void OnLungNodules(object sender, RoutedEventArgs e)
+    {
+        var selected = GridStudies.SelectedItems.OfType<DatabaseRecordModel>().ToList();
+        if (selected.Count == 0) return;
+        LungNodulesQueueWindow.Enqueue(_mainViewModel, selected);
     }
 
     private void OnSendToPacsClick(object sender, RoutedEventArgs e)

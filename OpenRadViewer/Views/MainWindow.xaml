@@ -116,6 +116,7 @@
                 </MenuItem>
                 <MenuItem Header="Insall-Salvati Ratio (TL / PL)" Click="OnToolInsallSalvati" />
                 <Separator Background="#333333" />
+                <MenuItem Header="Lung Nodules (AI)..." Click="OnOpenLungNodules" />
                 <MenuItem Header="Adrenal CT Washout Calculator (APW / RPW)..." Click="OnOpenAdrenalWashout" />
                 <Separator Background="#333333" />
                 <MenuItem Header="Classifications" x:Name="MenuClassifications">
@@ -465,6 +466,7 @@
                             </MenuItem>
                             <MenuItem Header="Insall-Salvati Ratio (TL / PL)" Click="OnToolInsallSalvati" />
                             <Separator Background="#333333" />
+                            <MenuItem Header="Lung Nodules (AI)..." Click="OnOpenLungNodules" />
                             <MenuItem Header="Adrenal CT Washout Calculator (APW / RPW)..." Click="OnOpenAdrenalWashout" />
                             <Separator Background="#333333" />
                             <MenuItem Header="Classifications" x:Name="ToolbarClassificationsMenu">
@@ -897,11 +899,22 @@
 
                 <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" Foreground="#A0A0A0" FontSize="11" VerticalAlignment="Center" />
 
-                <!-- Progress indicator if loading -->
-                <ProgressBar Grid.Column="1" Width="140" Height="12" Margin="10,0"
-                             Value="{Binding ProgressPercent}" Minimum="0" Maximum="100"
-                             Foreground="#F5AF28" Background="#262626" BorderBrush="#3D3D3D"
-                             Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Lung Nodules (RadAI) progress; click shows the window that runs it -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Cursor="Hand" Background="Transparent"
+                                MouseLeftButtonDown="OnShowLungNodulesProgress" ToolTip="Lung Nodules (AI) is running. Click to show it."
+                                Visibility="{Binding IsAiRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding AiProgressText}" Foreground="#F5AF28" FontSize="11" VerticalAlignment="Center" Margin="10,0,6,0" />
+                        <ProgressBar Width="110" Height="8" Value="{Binding AiProgressPercent}" Minimum="0" Maximum="100"
+                                     Foreground="#F5AF28" Background="#262626" BorderThickness="0" />
+                    </StackPanel>
+
+                    <!-- Progress indicator if loading -->
+                    <ProgressBar Width="140" Height="12" Margin="10,0"
+                                 Value="{Binding ProgressPercent}" Minimum="0" Maximum="100"
+                                 Foreground="#F5AF28" Background="#262626" BorderBrush="#3D3D3D"
+                                 Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Clickable Mouse Binding Indicators (Left, Right, Wheel) -->
