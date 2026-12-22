@@ -1020,9 +1020,9 @@ public class DicomLoaderService
                     byte[] rawBytes = frameBuffer.Data;
                     int numPixels = slice.Rows * slice.Columns;
 
-                    if (slice.PhotometricInterpretation == "RGB" || slice.PhotometricInterpretation == "YBR_FULL")
+                    if (pixelData.SamplesPerPixel == 3 && pixelData.BitsAllocated == 8)
                     {
-                        slice.RawRgbPixels = rawBytes;
+                        slice.RawRgbPixels = ToInterleavedRgb(pixelData, rawBytes, numPixels);
                         continue;
                     }
 
@@ -1086,6 +1086,20 @@ public class DicomLoaderService
         });
     }
 
+    /// <summary>Colour frame (any photometric interpretation the decoder left it in, planar or interleaved) as interleaved RGB.</summary>
+    private static byte[] ToInterleavedRgb(DicomPixelData pixelData, byte[] raw, int numPixels)
+    {
+        if (pixelData.PhotometricInterpretation == PhotometricInterpretation.YbrFull422 && raw.Length < numPixels * 3)
+            raw = PixelDataConverter.YbrFull422ToRgb(new FellowOakDicom.IO.Buffer.MemoryByteBuffer(raw), pixelData.Width).Data; // uncompressed 4:2:2
+        else
+        {
+            if (pixelData.PlanarConfiguration == PlanarConfiguration.Planar) raw = PixelDataConverter.PlanarToInterleaved24(new FellowOakDicom.IO.Buffer.MemoryByteBuffer(raw)).Data;
+            if (pixelData.PhotometricInterpretation == PhotometricInterpretation.YbrFull || pixelData.PhotometricInterpretation == PhotometricInterpretation.YbrFull422)
+                raw = PixelDataConverter.YbrFullToRgb(new FellowOakDicom.IO.Buffer.MemoryByteBuffer(raw)).Data;
+        }
+        return raw;
+    }
+
     /// <summary>
     /// Loads the raw pixel data for a slice into RAM.
     /// Fast 16-bit or 8-bit memory copy.
@@ -1129,9 +1143,9 @@ public class DicomLoaderService
             int numPixels = slice.Rows * slice.Columns;
             if (numPixels <= 0) return;
 
-            if (slice.PhotometricInterpretation == "RGB" || slice.PhotometricInterpretation == "YBR_FULL")
+            if (pixelData.SamplesPerPixel == 3 && pixelData.BitsAllocated == 8)
             {
-                slice.RawRgbPixels = rawBytes;
+                slice.RawRgbPixels = ToInterleavedRgb(pixelData, rawBytes, numPixels);
                 return;
             }
 
