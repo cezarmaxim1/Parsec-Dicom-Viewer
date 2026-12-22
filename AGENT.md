@@ -267,14 +267,9 @@ When starting a task, go directly to the relevant file:
 
    - Dispatcher updates must be throttled or batched to avoid UI stutter.
 
-7. **Local Edition vs. Public (GitHub) Edition:**
-   - **Never push to GitHub** unless the user explicitly asks to publish. `F:\Rad` stays on the **Local Edition** (`main` branch).
-   - The **Public Edition** (on `origin/main` and public installers) differs from the Local Edition in exactly 4 ways:
-     1. **URG `.docx` signatures:** Local doctor names and resident title are removed; only `Medic rezident:` and `Medic examinator:` appear with blank space underneath.
-     2. **URG `.docx` filename:** `URG <nume_pacient>.docx` (without `CM`).
-     3. **Standard `.docx` header:** Empty header (`antet gol`, no CFR hospital logos/text); body and demographic fields stay identical.
-     4. **About Parsec updater:** `Check for Updates` button in `AboutWindow` backed by `AppUpdateService.cs` + `version.json` pointing to `cezarmaxim1/Parsec-Dicom-Viewer`.
-   - Always push Public Edition updates as a single squashed commit parented on `origin/main` so local-only history is never exposed, then restore `F:\Rad` to the Local Edition.
+7. **Publishing and Self-Updater:**
+   - **Never push to GitHub** or create a release unless the user explicitly asks.
+   - **About Parsec updater:** `Check for Updates` button in `AboutWindow` backed by `AppUpdateService.cs` + `version.json` pointing to `cezarmaxim1/Parsec-Dicom-Viewer`.
 
 
 

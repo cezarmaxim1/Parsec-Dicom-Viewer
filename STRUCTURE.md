@@ -40,8 +40,8 @@ F:\Rad\
     │
     ├── Assets\                    # Flat folder; git-ignored except the two files marked below
     │   ├── .gitkeep               # Tracked
-    │   ├── cfr_header_template.docx # Tracked: CFR hospital header locally; empty header (antet gol) on Public/GitHub edition
-    │   ├── antet_ct_urgente.docx  # Emergency CT template (local includes doctor names; Public/GitHub edition leaves signatures blank)
+    │   ├── cfr_header_template.docx # Tracked: empty report header (antet gol)
+    │   ├── antet_ct_urgente.docx  # Emergency CT template (signature lines left blank)
     │   ├── *_classification.*, *.png, *.jpg # Classification and reference images
     │   ├── modele_rezultate.txt   # Classic report examples
     │   ├── URGENTE CT.txt, REZULTATELE MELE URGENTE CT .txt # Emergency report examples
@@ -75,7 +75,7 @@ F:\Rad\
     │       ├── AiService.cs            # Google Gemini & Claude consultation client
     │       ├── SpeechRecognitionService.cs # Dictation (MCI capture, Gemini, Whisper), F5 format, F6 refine
     │       ├── ClinicalProtocolsService.cs # CT/MRI report templates and auto-fill
-    │       ├── DocxExportService.cs    # Word reports with CFR and emergency headers
+    │       ├── DocxExportService.cs    # Word reports (standard and emergency templates)
     │       ├── AppUpdateService.cs     # (Public Edition on origin/main) GitHub self-updater service
     │       ├── DatabaseService.cs      # Local JSON study catalog: atomic updates, notes, sizes, delete
     │       ├── SplitSeriesService.cs   # Auto-splits DWI, multi-echo, dynamic phases

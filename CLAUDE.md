@@ -8,7 +8,7 @@ Version: **v1.3.4 Beta (1.3.4-beta)** | Target Framework: **.NET 8.0-windows / C
 
 ## 1. Project Mission & Overview
 
-**Parsec** is an ultra-fast, diagnostic-grade medical workstation desktop application built for clinical radiologists and hospital emergency departments. It is maintained in two distinct editions: **Aplicația Locală (Local Edition)** in `F:\Rad` for private clinical workflow, and **Aplicația Publică (Public / GitHub Edition)** on `origin/main` (`https://github.com/cezarmaxim1/Parsec-Dicom-Viewer.git`). It combines:
+**Parsec** is an ultra-fast, diagnostic-grade medical workstation desktop application built for clinical radiologists and hospital emergency departments. Repository: `https://github.com/cezarmaxim1/Parsec-Dicom-Viewer`. It combines:
 
 - **Instantaneous Multi-Modality 2D DICOM Viewing** (CT, MRI, CR, DX, XA, US, PET/NM, SC) with 65,536-entry LUT windowing and unmanaged pointer blitting.
 
@@ -303,12 +303,10 @@ Located in `OpenRadViewer\Core\Services\SpeechRecognitionService.cs` and `MainWi
 ### Word (.docx) & Emergency Export
 
 - **Save as .docx (Ctrl+S):** Exports a formatted Microsoft Word document with patient name, CNP, date, and exam description.
-  - *Local Edition:* Uses the CFR hospital header (`cfr_header_template.docx`).
-  - *Public (GitHub) Edition:* Uses an empty header (`antet gol` — all hospital logos, lines, and header text removed), keeping the body and demographic fields intact.
+  - Uses an empty header (`cfr_header_template.docx`) above the body and the demographic fields.
 
 - **Save as URG.docx:** Uses the Emergency Department template (`antet_ct_urgente.docx`).
-  - *Local Edition:* Default filename `URG CM <nume_pacient>.docx`; bottom table includes the two local doctor names (`Medic examinator` and `Medic rezident` names).
-  - *Public (GitHub) Edition:* Default filename `URG <nume_pacient>.docx` (no `CM`); bottom table keeps `Medic rezident:` and `Medic examinator:` with blank space underneath (no doctor names).
+  - Default filename `URG <nume_pacient>.docx`; the bottom table has `Medic rezident:` and `Medic examinator:` with blank space underneath.
 
 ### Custom Persistent Rules (`ai_custom_rules.txt`)
 
@@ -353,7 +351,6 @@ Used by `MainWindow`, `DatabaseWindow`, and `PacsSearchWindow`. Their toolbars r
 - **Menu toggles:** a checkable `MenuItem` with a `Click` handler must bind `IsChecked` with `Mode=OneWay` and must not set `IsCheckable`, or each click toggles twice.
 
 ### Lung Nodules (AI) — RadAI integration
-- **Public since 2026-12-21, by the user's decision** (until then local only). It may go into the public edition with the other changes; the CFR header and the doctor names still never do.
 - `Extras → Lung Nodules (AI)...` opens `LungNodulesWindow`. It runs the separate Python project RadAI (`F:\RadAI`, path saved in `%AppData%\Parsec
 adai_path.txt`) through `RadAiService`: `.venv\Scripts\python.exe Torace
 oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
@@ -542,8 +539,6 @@ oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
 
    - Never put real patient names, CNPs, or study data in source, docs, or commit messages. Scratch scripts belong outside the repository.
    - Use made-up examples in comments and tests, such as `POPESCU^IOANA` or `1800101123456`, never names or CNPs from the user's screenshots.
-   - `Assets\URGENTE CT.txt` and `Assets\modele_rezultate.txt` were cleaned of doctor and patient names and FO numbers on 2026-11-14.
-   - `antet_ct_urgente.docx` still holds the names of two doctors in its footer, by the user's choice.
    - In these texts, `DR` can also mean "drept" (for example `GENUNCHI DR`), so do not remove it blindly.
 
 8. **No Credentials in Code:**
@@ -551,15 +546,10 @@ oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
    - No accounts, passwords, or API keys as defaults. API keys are entered in the app and stored in `%AppData%\Parsec` (`gemini_key.txt`).
    - The repository has a GitHub remote, so a push publishes everything in history.
 
-9. **Dual-Edition Architecture: Local Application vs. Public (GitHub) Application:**
+9. **Publishing and Self-Updater:**
 
-   - **Explicit User Request Only:** **NEVER** push to GitHub (`origin/main`) or create a GitHub Release unless the user explicitly instructs you to do so. Local `F:\Rad` (`main` branch) always remains on the **Local Edition**.
-   - **Exact 4 Differences in the Public (GitHub) Edition:**
-     1. **Save as URG (`.docx`) Signatures (`Assets\antet_ct_urgente.docx` & `DocxExportService.cs`):** Remove the two doctor names and resident title from the bottom signature table, leaving `Medic rezident:` and `Medic examinator:` with blank space underneath.
-     2. **Save as URG (`.docx`) Default Filename (`Views\MainWindow.xaml.cs`):** Use `URG <nume_pacient>.docx` instead of `URG CM <nume_pacient>.docx`.
-     3. **Save as `.docx` Header (`Assets\cfr_header_template.docx` & `DocxExportService.cs`):** Remove the entire CFR hospital header (all 3 logos, separator lines, and `MINISTERUL TRANSPORTURILOR ȘI INFRASTRUCTURII SPITALUL CLINIC CĂI FERATE IAȘI...`), leaving an empty header (`antet gol`) while preserving the body text and all patient/study demographic fields (`Nume`, `Prenume`, `CNP`, `Vârsta`, `Zona examinată`, `Contrast`, `DLP`, `DATA`, `MEDIC EXAMINATOR`).
-     4. **About Parsec Self-Updater (`Views\AboutWindow.xaml/.cs`, `Core\Services\AppUpdateService.cs`, `version.json`):** Include a **Check for Updates** button in `AboutWindow` that checks GitHub (`cezarmaxim1/Parsec-Dicom-Viewer`) via `version.json` / GitHub Releases and downloads/installs the newer setup if accepted by the user. About 5 seconds after start, `AppUpdateService.CheckOnStartupAsync` checks once and offers Install, Later (asks again at the next start), or Don't remind me (turns the startup check off; a checkbox in About turns it back on). The choice is saved in `%AppData%\Parsec\update_prefs.json`. The startup call in `MainWindow.OnWindowLoaded` exists only in the public edition.
-   - **Git Isolation Procedure:** When publishing to GitHub, apply the 4 Public Edition changes, build the public installer if requested, create a **single squashed commit** parented directly on `origin/main` (e.g. via `git commit-tree`) so intermediate local commits are never exposed, push to `origin/main`, upload the public installer to GitHub Releases, and immediately restore `F:\Rad` to the Local Edition.
+   - **NEVER** push to GitHub or create a GitHub Release unless the user explicitly asks.
+   - **About Parsec Self-Updater (`Views\AboutWindow.xaml/.cs`, `Core\Services\AppUpdateService.cs`, `version.json`):** A **Check for Updates** button in `AboutWindow` checks GitHub (`cezarmaxim1/Parsec-Dicom-Viewer`) via `version.json` / GitHub Releases and downloads/installs the newer setup if accepted by the user. About 5 seconds after start, `AppUpdateService.CheckOnStartupAsync` (called from `MainWindow.OnWindowLoaded`) checks once and offers Install, Later (asks again at the next start), or Don't remind me (turns the startup check off; a checkbox in About turns it back on). The choice is saved in `%AppData%\Parsec\update_prefs.json`.
 
 ---
 
