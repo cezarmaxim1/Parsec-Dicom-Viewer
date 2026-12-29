@@ -134,7 +134,7 @@ public class UrgReportMetadataDialog : Window
 
         // Row 2: Doctor
         AddFormLabel(formGrid, 2, "Doctor (DR.):");
-        _txtDoctor = CreateTextBox("ex. NEDELEA");
+        _txtDoctor = CreateTextBox("ex. POPESCU");
         Grid.SetRow(_txtDoctor, 2); Grid.SetColumn(_txtDoctor, 1);
         formGrid.Children.Add(_txtDoctor);
 

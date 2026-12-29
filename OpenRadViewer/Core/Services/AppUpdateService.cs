@@ -29,13 +29,15 @@ public record UpdateCheckResult(
 
 public static class AppUpdateService
 {
-    public const string CurrentVersion = "1.3.3";
-    public const int CurrentBuildNumber = 133;
-    public const string CurrentDisplayVersion = "v1.3.3 Beta";
+    // Read from the project file (AssemblyVersion). Written by hand, they were once left behind and the same update was offered again after installing it.
+    private static readonly Version AppVersion = typeof(AppUpdateService).Assembly.GetName().Version ?? new Version(0, 0, 0);
+    public static readonly string CurrentVersion = AppVersion.ToString(3);
+    public static readonly int CurrentBuildNumber = AppVersion.Major * 100 + AppVersion.Minor * 10 + AppVersion.Build;
+    public static readonly string CurrentDisplayVersion = $"v{CurrentVersion} Beta";
 
     private const string VersionJsonUrl = "https://raw.githubusercontent.com/cezarmaxim1/Parsec-Dicom-Viewer/main/version.json";
     private const string ReleasesApiUrl = "https://api.github.com/repos/cezarmaxim1/Parsec-Dicom-Viewer/releases/latest";
-    private const string DefaultDownloadUrl = "https://github.com/cezarmaxim1/Parsec-Dicom-Viewer/releases/latest/download/Parsec_Setup_v1.3.3_Beta.exe";
+    private const string DefaultDownloadUrl = "https://github.com/cezarmaxim1/Parsec-Dicom-Viewer/releases/latest/download/Parsec_Setup_v1.3.5_Beta.exe";
 
     private static readonly HttpClient HttpClient = CreateHttpClient();
 
