@@ -38,6 +38,28 @@ public static class RadAiService
     /// <summary>Only one RadAI run at a time: two at once would share the GPU and both be slower.</summary>
     private static readonly SemaphoreSlim RunLock = new(1, 1);
 
+    private static readonly object ProcessLock = new();
+    private static Process? _process;
+
+    /// <summary>True while a RadAI process runs.</summary>
+    public static bool IsRunning { get { lock (ProcessLock) return _process != null; } }
+
+    /// <summary>True after <see cref="StopForExit"/>: Parsec is closing and no new analysis may start.</summary>
+    public static bool IsStopped { get; private set; }
+
+    /// <summary>
+    /// Kills RadAI when Parsec closes. It does not go through the cancellation token, because the process could end
+    /// before that takes effect and leave Python running alone.
+    /// </summary>
+    public static void StopForExit()
+    {
+        lock (ProcessLock)
+        {
+            IsStopped = true;
+            try { _process?.Kill(entireProcessTree: true); } catch { }
+        }
+    }
+
     private static readonly System.Text.RegularExpressions.Regex NotForRadAi = new(
         @"bone|\bos\b|\bcor|\bsag|mip|scout|topo|monitor|prep|dose|screen|lung nodules",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -249,12 +271,17 @@ public static class RadAiService
             }
         };
 
-        proc.Start();
-        proc.BeginOutputReadLine();
-        proc.BeginErrorReadLine();
+        lock (ProcessLock)
+        {
+            if (IsStopped) throw new OperationCanceledException();
+            proc.Start();
+            _process = proc;
+        }
 
         try
         {
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
             await proc.WaitForExitAsync(ct);
         }
         catch (OperationCanceledException)
@@ -262,6 +289,11 @@ public static class RadAiService
             try { proc.Kill(entireProcessTree: true); } catch { }
             throw;
         }
+        finally
+        {
+            lock (ProcessLock) _process = null;
+        }
+        if (IsStopped) throw new OperationCanceledException();
 
         string report = string.Empty;
         if (outputFolder != null)

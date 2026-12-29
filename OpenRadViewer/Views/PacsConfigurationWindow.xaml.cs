@@ -101,8 +101,18 @@ public partial class PacsConfigurationWindow : Window
         }
     }
 
+    /// <summary>Clearing the cache or stopping the receiver during a transfer would leave the study incomplete, so both wait for it.</summary>
+    private bool IsBlockedByTransfer(string action)
+    {
+        if (!PacsService.Instance.IsTransferring && !CompanionWindow.AnyBusy) return false;
+        MessageBox.Show(this, $"A PACS transfer or a database operation is still running.\n\n{action} now could leave a study incomplete. Try again when it has finished.",
+            "Transfer in Progress", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return true;
+    }
+
     private void OnClearCacheNowClicked(object sender, RoutedEventArgs e)
     {
+        if (IsBlockedByTransfer("Clearing the cache")) return;
         var res = MessageBox.Show("Are you sure you want to delete all temporarily cached PACS files?\n\n(Studies imported into the local Database will not be affected.)", "Confirm Cache Purge", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (res == MessageBoxResult.Yes)
         {
@@ -124,6 +134,7 @@ public partial class PacsConfigurationWindow : Window
     {
         if (PacsService.Instance.IsListenerRunning)
         {
+            if (IsBlockedByTransfer("Stopping the receiver")) return;
             PacsService.Instance.StopListener();
         }
         else
@@ -288,7 +299,11 @@ public partial class PacsConfigurationWindow : Window
 
     private void OnSaveAllClicked(object sender, RoutedEventArgs e)
     {
-        if (int.TryParse(TxtListenerPort.Text.Trim(), out int port))
+        bool portParsed = int.TryParse(TxtListenerPort.Text.Trim(), out int port);
+        bool restartListener = portParsed && PacsService.Instance.ActiveListenerPort is int activePort && activePort != port;
+        if (restartListener && IsBlockedByTransfer("Changing the receiver port")) return;
+
+        if (portParsed)
         {
             PacsService.Instance.Settings.ListenerPort = port;
         }
@@ -308,12 +323,10 @@ public partial class PacsConfigurationWindow : Window
 
         PacsService.Instance.SaveSettings();
 
-        // Restart listener if port changed
-        if (PacsService.Instance.IsListenerRunning)
-        {
-            PacsService.Instance.StopListener();
-            PacsService.Instance.StartListener(out _);
-        }
+        // Only a new port needs a restart, which would cut off images being received
+        if (restartListener) PacsService.Instance.StopListener();
+        // When it already runs, this only refreshes the status text with the current AE title
+        if (restartListener || PacsService.Instance.IsListenerRunning) PacsService.Instance.StartListener(out _);
 
         DialogResult = true;
         Close();

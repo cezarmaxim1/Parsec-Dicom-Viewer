@@ -104,7 +104,8 @@ public partial class App : Application
             Core.Services.SingleInstanceManager.Cleanup();
 
             var s = Core.Services.PacsService.Instance.Settings;
-            if (s != null)
+            // An import still running reads from the cache: without its files it would save an incomplete study as complete
+            if (s != null && !Views.CompanionWindow.AnyBusy)
             {
                 if (s.CacheRetentionDays == 0)
                 {

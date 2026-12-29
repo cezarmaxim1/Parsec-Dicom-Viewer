@@ -13,11 +13,16 @@ using OpenRadViewer.ViewModels;
 
 namespace OpenRadViewer.Views;
 
-public partial class DatabaseWindow : Window
+public partial class DatabaseWindow : Window, ICompanionWindow
 {
     private readonly MainViewModel _mainViewModel;
     private List<DatabaseRecordModel> _allRecords = new();
     private List<DatabaseRecordModel> _filteredRecords = new();
+    private int _busyCount;
+    private bool _isClosed;
+
+    /// <summary>True during a folder import, a PACS transfer or a deletion.</summary>
+    public bool IsBusy => _busyCount > 0;
 
     public DatabaseWindow(MainViewModel mainViewModel)
     {
@@ -40,12 +45,19 @@ public partial class DatabaseWindow : Window
         Loaded += OnWindowLoaded;
         KeyDown += OnWindowKeyDown;
         DatabaseService.IndexFileChanged += OnIndexFileChanged;
-        Closed += (_, _) => DatabaseService.IndexFileChanged -= OnIndexFileChanged;
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            DatabaseService.IndexFileChanged -= OnIndexFileChanged;
+        };
     }
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
         ReloadDatabase();
+
+        // Only once per opening and never during a PACS import: a study being copied is not in the index yet and would be deleted
+        if (_allRecords.Count > 0 && !CompanionWindow.AnyBusy) _ = Task.Run(DatabaseService.CleanOrphanDatabaseFolders);
 
         // Older records have no stored times, so they are filled in from their DICOM files once
         bool updated = await Task.Run(DatabaseService.BackfillTimes);
@@ -61,10 +73,17 @@ public partial class DatabaseWindow : Window
 
         if (!updated || !IsLoaded) return;
 
-        string? selectedUid = (GridStudies.SelectedItem as DatabaseRecordModel)?.StudyInstanceUid;
+        ReloadKeepingSelection();
+    }
+
+    private void ReloadKeepingSelection()
+    {
+        var selectedUids = GridStudies.SelectedItems.OfType<DatabaseRecordModel>().Select(r => r.StudyInstanceUid).ToHashSet();
         ReloadDatabase();
-        var match = _filteredRecords.FirstOrDefault(r => r.StudyInstanceUid == selectedUid);
-        if (match != null) GridStudies.SelectedItem = match;
+        var matches = _filteredRecords.Where(r => selectedUids.Contains(r.StudyInstanceUid)).ToList();
+        if (matches.Count == 0) return;
+        GridStudies.SelectedItems.Clear();
+        foreach (var match in matches) GridStudies.SelectedItems.Add(match);
     }
 
     private void OnIndexFileChanged()
@@ -72,6 +91,14 @@ public partial class DatabaseWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             var latest = DatabaseService.LoadRecords();
+
+            // Parsec or the PACS window can add or remove studies while this window is open. An empty result can also be a failed read.
+            if (latest.Count > 0 && !latest.Select(r => r.StudyInstanceUid).ToHashSet().SetEquals(_allRecords.Select(r => r.StudyInstanceUid)))
+            {
+                ReloadKeepingSelection();
+                return;
+            }
+
             bool changed = false;
             bool seriesChanged = false;
             foreach (var record in _allRecords)
@@ -82,6 +109,11 @@ public partial class DatabaseWindow : Window
                 {
                     record.PatientComments = current.PatientComments;
                     record.PatientCommentsUpdatedAt = current.PatientCommentsUpdatedAt;
+                    changed = true;
+                }
+                if (current.IsReviewed != record.IsReviewed)
+                {
+                    record.IsReviewed = current.IsReviewed;
                     changed = true;
                 }
                 // A Lung Nodules run adds its AI series to the record while this window is open
@@ -154,7 +186,6 @@ public partial class DatabaseWindow : Window
             TxtDbSummary.Text = $"{_allRecords.Count} {(_allRecords.Count == 1 ? "studiu" : "studii")} ({totalImages} imagini) în baza de date";
             Task.Run(() =>
             {
-                DatabaseService.CleanOrphanDatabaseFolders();
                 long bytes = DatabaseService.GetDatabaseTotalSizeBytes();
                 string sizeStr = DatabaseService.FormatFileSize(bytes);
                 Dispatcher.Invoke(() =>
@@ -370,11 +401,13 @@ public partial class DatabaseWindow : Window
             Multiselect = false
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog(this) == true)
         {
             string folder = dialog.FolderName;
             TxtStatus.Text = $"Se importă studiul din '{Path.GetFileName(folder)}'...";
 
+            _busyCount++;
+            CompanionWindow.WorkStarted();
             try
             {
                 var progress = new Progress<(int scanned, int total, string currentFile)>(p =>
@@ -399,8 +432,13 @@ public partial class DatabaseWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Eroare la importul folderului:\n{ex.Message}", "Eroare Import", MessageBoxButton.OK, MessageBoxImage.Error);
                 TxtStatus.Text = "Eroare la import.";
+                ShowResult($"Eroare la importul folderului:\n{ex.Message}", "Eroare Import", MessageBoxImage.Error);
+            }
+            finally
+            {
+                _busyCount--;
+                CompanionWindow.WorkEnded();
             }
         }
     }
@@ -472,7 +510,16 @@ public partial class DatabaseWindow : Window
         }
     }
 
-    private bool _isSendingToPacs;
+    // Static: a transfer goes on if its window is closed, and a reopened window must not start a second one
+    private static bool _isSendingToPacs;
+
+    /// <summary>Shows the result of a background operation. If this window was closed meanwhile, problems are shown over the main window and the rest in its status bar.</summary>
+    private void ShowResult(string text, string title, MessageBoxImage icon)
+    {
+        if (!_isClosed) MessageBox.Show(this, text, title, MessageBoxButton.OK, icon);
+        else if (icon == MessageBoxImage.Information) _mainViewModel.StatusMessage = text.ReplaceLineEndings(" ");
+        else if (Application.Current?.MainWindow is { IsLoaded: true } main) MessageBox.Show(main, text, title, MessageBoxButton.OK, icon);
+    }
 
     private async void OnEditNotes(object sender, RoutedEventArgs e)
     {
@@ -480,6 +527,7 @@ public partial class DatabaseWindow : Window
         var hosts = ParsecPacsSyncService.GetNoteHosts();
 
         record.PatientComments = await Task.Run(() => ParsecPacsSyncService.LoadLatestNoteAsync(record.StudyInstanceUid, record.PatientComments, hosts));
+        if (_isClosed) return;
         GridStudies.Items.Refresh();
 
         var dlg = new NotesEditDialog(record.PatientName?.Replace("^", " ") ?? string.Empty, record.PatientComments) { Owner = this };
@@ -490,7 +538,7 @@ public partial class DatabaseWindow : Window
         var status = await Task.Run(() => ParsecPacsSyncService.SaveUserNoteAsync(record.StudyInstanceUid, text, previous, hosts));
         if (status == NoteSaveStatus.LocalSaveFailed)
         {
-            MessageBox.Show(this, "Notița NU a fost salvată: baza de date locală nu a putut fi actualizată. Încercați din nou.", "Notițe", MessageBoxButton.OK, MessageBoxImage.Error);
+            ShowResult("Notița NU a fost salvată: baza de date locală nu a putut fi actualizată. Încercați din nou.", "Notițe", MessageBoxImage.Error);
             return;
         }
 
@@ -498,7 +546,7 @@ public partial class DatabaseWindow : Window
         GridStudies.Items.Refresh();
         if (status == NoteSaveStatus.PacsUnreachable)
         {
-            MessageBox.Show(this, "Notița este salvată în baza de date locală, dar NU a ajuns în PACS: serverul nu răspunde.\n\nVa fi trimisă automat când serverul răspunde din nou, la următoarea deschidere a acestei ferestre sau reîmprospătare a listei PACS.", "Notițe", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowResult("Notița este salvată în baza de date locală, dar NU a ajuns în PACS: serverul nu răspunde.\n\nVa fi trimisă automat când serverul răspunde din nou, la următoarea deschidere a ferestrei Database sau reîmprospătare a listei PACS.", "Notițe", MessageBoxImage.Warning);
         }
     }
 
@@ -655,31 +703,36 @@ public partial class DatabaseWindow : Window
             });
         });
 
+        string text, title;
+        MessageBoxImage icon;
+        _busyCount++;
+        CompanionWindow.WorkStarted();
         try
         {
             var result = await PacsService.Instance.SendFilesToPacsAsync(server, allFiles, progress);
             TxtStatus.Text = result.message;
-            MessageBox.Show(this,
-                result.message,
-                "Transfer PACS Finalizat",
-                MessageBoxButton.OK,
-                result.failedCount == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            text = result.message;
+            title = "Transfer PACS Finalizat";
+            icon = result.failedCount == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning;
         }
         catch (Exception ex)
         {
             TxtStatus.Text = $"Eroare C-STORE: {ex.Message}";
-            MessageBox.Show(this,
-                $"Eroare la trimiterea în PACS:\n{ex.Message}",
-                "Eroare Transfer PACS",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            text = $"Eroare la trimiterea în PACS:\n{ex.Message}";
+            title = "Eroare Transfer PACS";
+            icon = MessageBoxImage.Error;
         }
         finally
         {
             _isSendingToPacs = false;
+            _busyCount--;
+            CompanionWindow.WorkEnded();
             BtnSendToPacs.IsEnabled = true;
             PbTransfer.Visibility = Visibility.Collapsed;
         }
+
+        // Shown after the reset, so the window does not count as busy while the message is open
+        ShowResult(text, title, icon);
     }
 
     private async void OnDeleteStudy(object sender, RoutedEventArgs e)
@@ -726,6 +779,8 @@ public partial class DatabaseWindow : Window
     {
         TxtStatus.Text = selected.Count == 1 ? "Se șterge studiul..." : $"Se șterg {selected.Count} studii...";
         IsEnabled = false;
+        _busyCount++;
+        CompanionWindow.WorkStarted();
         DeleteResult result;
         try
         {
@@ -739,6 +794,8 @@ public partial class DatabaseWindow : Window
         finally
         {
             IsEnabled = true;
+            _busyCount--;
+            CompanionWindow.WorkEnded();
         }
 
         ReloadDatabase();
@@ -746,18 +803,18 @@ public partial class DatabaseWindow : Window
         if (!result.IndexUpdated)
         {
             TxtStatus.Text = "Ștergerea nu a reușit.";
-            MessageBox.Show(this,
+            ShowResult(
                 "Studiul nu a putut fi șters: fișierul bazei de date (database_index.json) nu a putut fi citit sau scris.\n\nNu s-a șters nimic. Închideți alte programe care folosesc baza de date și încercați din nou.",
-                "Ștergere nereușită", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Ștergere nereușită", MessageBoxImage.Warning);
             return;
         }
 
         TxtStatus.Text = result.RemovedCount == 1 ? "Studiul a fost șters." : $"{result.RemovedCount} studii au fost șterse.";
         if (result.FoldersLeft.Count > 0)
         {
-            MessageBox.Show(this,
+            ShowResult(
                 $"Studiul a fost scos din listă, dar {result.FoldersLeft.Count} dosar(e) cu imagini nu au putut fi șterse de pe disc, probabil pentru că fișierele sunt folosite acum.\n\nVor fi șterse automat la următoarea deschidere a bazei de date.",
-                "Fișiere rămase pe disc", MessageBoxButton.OK, MessageBoxImage.Information);
+                "Fișiere rămase pe disc", MessageBoxImage.Information);
         }
     }
 

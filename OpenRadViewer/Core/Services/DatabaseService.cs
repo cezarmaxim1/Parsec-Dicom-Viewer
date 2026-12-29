@@ -346,6 +346,7 @@ public class DatabaseService
         string dateSafe = SanitizeFileName(study.StudyDate);
         string folderName = $"{dateSafe}_{studySafeName}_{study.StudyInstanceUid.GetHashCode():X8}";
         string targetDir = Path.Combine(dbFolder, folderName);
+        using var protection = new ImportingFolder(targetDir);
 
         if (!Directory.Exists(targetDir))
         {
@@ -654,7 +655,7 @@ public class DatabaseService
         {
             foreach (var st in p.Studies)
             {
-                var rec = ImportStudy(st, p.Name, p.Id, p.BirthDate);
+                var rec = await Task.Run(() => ImportStudy(st, p.Name, p.Id, p.BirthDate));
                 imported.Add(rec);
             }
         }
@@ -1019,21 +1020,49 @@ public class DatabaseService
         }
     }
 
+    // Folders being copied right now. They reach the index only at the end, so until then they look like orphans.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _importingFolders = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class ImportingFolder : IDisposable
+    {
+        private readonly string _path;
+        public ImportingFolder(string path)
+        {
+            _path = Path.GetFullPath(path);
+            _importingFolders.AddOrUpdate(_path, 1, (_, n) => n + 1);
+        }
+        public void Dispose() => _importingFolders.AddOrUpdate(_path, 0, (_, n) => n - 1);
+    }
+
+    /// <summary>Deletes study folders that no record points to. Deletes nothing if the index is missing or cannot be read.</summary>
     public static void CleanOrphanDatabaseFolders()
     {
         try
         {
             string dbFolder = GetDatabaseFolder();
-            if (!Directory.Exists(dbFolder)) return;
-            var records = LoadRecords();
-            var validFolders = new HashSet<string>(records.Select(r => Path.GetFullPath(r.FolderPath)), StringComparer.OrdinalIgnoreCase);
-            foreach (var dir in Directory.GetDirectories(dbFolder))
+            if (!Directory.Exists(dbFolder) || !File.Exists(IndexFile)) return;
+
+            // AI-NOTE: Keep this order: folders, then running imports, then the index. An import that ends in between
+            // is already in the index when it is read, so a study that was just saved is never taken for an orphan.
+            var candidates = Directory.GetDirectories(dbFolder)
+                .Select(Path.GetFullPath)
+                .Where(d => !(_importingFolders.TryGetValue(d, out int running) && running > 0))
+                .ToList();
+
+            List<DatabaseRecordModel> records;
+            lock (_fileLock)
             {
-                string full = Path.GetFullPath(dir);
-                if (!validFolders.Contains(full))
-                {
-                    try { Directory.Delete(full, true); } catch { }
-                }
+                if (!TryReadRecords(out records)) return;
+            }
+            var validFolders = new HashSet<string>(
+                records.Where(r => !string.IsNullOrWhiteSpace(r.FolderPath)).Select(r => Path.GetFullPath(r.FolderPath)),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var full in candidates)
+            {
+                if (validFolders.Contains(full)) continue;
+                if (_importingFolders.TryGetValue(full, out int running) && running > 0) continue;
+                try { Directory.Delete(full, true); } catch { }
             }
         }
         catch { }

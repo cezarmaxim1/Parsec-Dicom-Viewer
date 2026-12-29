@@ -28,6 +28,25 @@ public class PacsService
 
     public PacsGlobalSettings Settings { get; private set; } = new();
     public bool IsListenerRunning => _listenerServer != null;
+
+    /// <summary>Port the receiver listens on now, or null when stopped. Can differ from the saved setting.</summary>
+    public int? ActiveListenerPort => _listenerServer?.Port;
+
+    private int _activeTransfers;
+
+    /// <summary>True while a study or series is downloaded or sent. The receiver and the cache must not be touched then.</summary>
+    public bool IsTransferring => Volatile.Read(ref _activeTransfers) > 0;
+
+    private sealed class TransferScope : IDisposable
+    {
+        private readonly PacsService _service;
+        public TransferScope(PacsService service)
+        {
+            _service = service;
+            Interlocked.Increment(ref service._activeTransfers);
+        }
+        public void Dispose() => Interlocked.Decrement(ref _service._activeTransfers);
+    }
     public string ListenerStatusMessage { get; private set; } = "Oprit";
 
     public event Action<string, string, string>? InstanceReceived; // (studyUid, seriesUid, filePath)
@@ -680,6 +699,7 @@ public class PacsService
         IProgress<(int current, int total, string message)>? progress = null,
         CancellationToken ct = default)
     {
+        using var transfer = new TransferScope(this);
         string studyDir = Path.Combine(Settings.CacheDirectory, Sanitize(studyInstanceUid));
         Directory.CreateDirectory(studyDir);
 
@@ -759,6 +779,7 @@ public class PacsService
         IProgress<(int current, int total, string message)>? progress = null,
         CancellationToken ct = default)
     {
+        using var transfer = new TransferScope(this);
         string studyDir = Path.Combine(Settings.CacheDirectory, Sanitize(studyInstanceUid));
         string seriesDir = Path.Combine(studyDir, Sanitize(seriesInstanceUid));
         Directory.CreateDirectory(seriesDir);
@@ -1423,6 +1444,7 @@ public class PacsService
         IProgress<(int current, int total, string message)>? progress = null,
         CancellationToken ct = default)
     {
+        using var transfer = new TransferScope(this);
         var validFiles = filePaths.Where(f => !string.IsNullOrWhiteSpace(f) && File.Exists(f)).ToList();
         if (validFiles.Count == 0)
         {

@@ -97,6 +97,7 @@ F:\Rad\
         ├── SeriesPreviewBar.xaml / .cs # Left study thumbnail strip & drag source
         ├── ToolBindingIndicator.xaml / .cs # Colored mouse-binding dots on toolbar buttons
         ├── CustomTitleBar.cs      # Toolbar as title bar: chrome, maximized inset, caption drag
+        ├── CompanionWindow.cs     # Opens Database/PACS modeless; click outside closes them
         ├── WindowControlsBar.xaml / .cs # Minimize, maximize/restore, and close buttons
         ├── PacsSearchWindow.xaml / .cs # PACS Query & Retrieve window + auto-refresh
         ├── PacsConfigurationWindow.xaml / .cs # DICOM server setup & C-ECHO connection test

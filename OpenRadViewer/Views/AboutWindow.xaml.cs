@@ -89,7 +89,11 @@ public partial class AboutWindow : Window
                 TxtUpdateStatus.Text = p.status;
             });
 
-            await AppUpdateService.DownloadAndInstallUpdateAsync(res.DownloadUrl, progress);
+            await AppUpdateService.DownloadAndInstallUpdateAsync(res.DownloadUrl, this, progress);
+        }
+        catch (UpdatePostponedException ex)
+        {
+            TxtUpdateStatus.Text = ex.Message;
         }
         catch (Exception ex)
         {

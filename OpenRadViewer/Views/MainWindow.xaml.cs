@@ -752,7 +752,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnExit(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+    private void OnExit(object sender, RoutedEventArgs e) => Close();
     #endregion
 
     #region Tool & Measurement Actions
@@ -1487,11 +1487,7 @@ public partial class MainWindow : Window
 
     private void OnOpenPacsSearch(object sender, RoutedEventArgs e)
     {
-        var pacsWin = new PacsSearchWindow(this)
-        {
-            Owner = this
-        };
-        pacsWin.ShowDialog();
+        CompanionWindow.Open(this, () => new PacsSearchWindow(this));
     }
 
     private void OnOpenPacsConfig(object sender, RoutedEventArgs e)
@@ -1591,11 +1587,7 @@ public partial class MainWindow : Window
     #region Database & 3D Volume Rendering Actions
     private void OnOpenDatabase(object sender, RoutedEventArgs e)
     {
-        var dbWin = new DatabaseWindow(ViewModel)
-        {
-            Owner = this
-        };
-        dbWin.ShowDialog();
+        CompanionWindow.Open(this, () => new DatabaseWindow(ViewModel));
     }
 
     private void OnImportActiveStudyToDb(object sender, RoutedEventArgs e)
@@ -1786,10 +1778,55 @@ public partial class MainWindow : Window
         detailsWin.ShowDialog();
     }
 
+    /// <summary>Set by the updater, which asks before it starts the installer.</summary>
+    public bool IsExitConfirmed { get; set; }
+
+    /// <summary>Asks whether running work may be interrupted. True when nothing runs or the user agrees.</summary>
+    public bool ConfirmExit(Window owner)
+    {
+        bool radAiRunning = RadAiService.IsRunning || LungNodulesQueueWindow.IsQueueRunning;
+        var running = new List<string>();
+        if (CompanionWindow.AnyBusy) running.Add("• un import, un transfer sau o ștergere (Database / PACS)");
+        if (radAiRunning) running.Add("• analiza Lung Nodules (AI)");
+        if (running.Count == 0) return true;
+
+        return MessageBox.Show(owner,
+            $"Încă rulează:\n{string.Join("\n", running)}\n\nDacă închideți Parsec acum, se întrerupe. Închideți?",
+            "Închidere Parsec", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    }
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        base.OnClosing(e);
         // Do not auto-overwrite protocols.txt on close
+        // Asked here, before anything closes: once this window is gone, the other windows can no longer cancel the exit
+        if (!IsExitConfirmed && !ConfirmExit(this))
+        {
+            e.Cancel = true;
+            return;
+        }
+        base.OnClosing(e);
+        if (!e.Cancel) RadAiService.StopForExit();
+    }
+
+    // A click beside the Database or PACS window only closes that window, so it cannot start a tool by accident.
+    // The rest of the same click (second press of a double-click, button release) is used up too.
+    private bool _isOutsideClick;
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        _isOutsideClick = CompanionWindow.HandleOutsideClick(this) || (_isOutsideClick && e.ClickCount > 1);
+        if (_isOutsideClick)
+        {
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewMouseDown(e);
+    }
+
+    protected override void OnPreviewMouseUp(MouseButtonEventArgs e)
+    {
+        if (_isOutsideClick) e.Handled = true;
+        base.OnPreviewMouseUp(e);
     }
 
     private void OnToggleProtocolsPanel(object sender, RoutedEventArgs e)

@@ -240,6 +240,11 @@ There is no automated test project. Verify changes with a Release build (`0 Erro
 - A local note saved while the server is down is sent by `SyncRecordNoteAsync` when the Database window opens or the PACS list refreshes. This does not rely on ParsecPACS reading the file, because the server may run on another computer.
 - `local_notes.json` holds notes for studies with no local record that are not in PACS. They are shown instead of the PACS note and are sent only when the user saves them again. Entries from before this sync are never uploaded automatically.
 
+### PACS Settings During a Transfer (`PacsConfigurationWindow`)
+
+- While `PacsService.IsTransferring` or `CompanionWindow.AnyBusy`, clearing the cache, stopping the receiver, and changing its port are refused, because the study would be left incomplete.
+- Save restarts the receiver only when the port changed.
+
 ### PACS Search Window (`PacsSearchWindow`)
 
 - **Search box:** digits only (spaces ignored) search the Patient ID. A full 13-digit CNP is matched exactly and a shorter one as a prefix (`276*`), because many PACS ignore a leading `*` on Patient ID.
@@ -356,6 +361,7 @@ adai_path.txt`) through `RadAiService`: `.venv\Scripts\python.exe Torace
 oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
 - Database right-click `Lung Nodules (AI)...` opens `LungNodulesQueueWindow`: the selected studies run one after another from their Database folders, without opening them. Series "Automatic" omits `--series-uid` and RadAI chooses. A failed study does not stop the queue; studies added while it runs are picked up.
 - `RadAiService.RunAsync` allows one run at a time (`RunLock`); a second one waits.
+- Closing Parsec during a run asks once, in `MainWindow.OnClosing`, before anything closes. On Yes, `RadAiService.StopForExit` kills Python directly and no further study starts.
 - Progress shows in Parsec's status bar (`IsAiRunning`, `AiProgressText`) and on the taskbar buttons (`TaskbarProgress`).
 - After a run, `RadAiService.AttachToDatabase` copies the AI series into the Database folder of the study (a study opened from PACS is analysed in the PACS cache) and `DatabaseService.SyncRadAiSeries` lists it in the record, also when the Database window opens.
 - The series list uses RadAI's own rules (axial CT, ≥ 60 images, ≤ 2.5 mm, no bone/MIP/reformat). The open series is preselected when it qualifies.
@@ -369,11 +375,21 @@ oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
 - Patient data stays on the computer. A study opened with Open from PACS lives in the PACS cache, so its AI series is deleted with the cache.
 - RadAI changes that Parsec relies on: `--series-uid`, the `@@` lines, the `RADAI` report tag, `ImageComments` starting with `RadAI`, and `Lung Nodules` in the series description (`1.25mm Lung Nodules RadAI`; older runs `Lung Nodules AI - ...`).
 
+### Database and PACS Beside the Main Window (`CompanionWindow.cs`)
+- `DatabaseWindow` and `PacsSearchWindow` are modeless, one instance each, opened with `CompanionWindow.Open`. Never use `ShowDialog` for them: it blocks Parsec, and every click outside plays the Windows error sound.
+- A click on the main window closes the visible one and does nothing else, so it cannot start a tool. Switching to another program does not close it.
+- Minimized, it stays open and Parsec is fully usable. Opening it again restores it.
+- While `ICompanionWindow.IsBusy` (import, transfer, deletion), a click outside leaves the window open and works normally, and closing Parsec asks first.
+- `CompanionWindow.WorkStarted` / `WorkEnded` count that work for the whole app, so the warning also appears if the window was closed meanwhile. File > Exit calls `Close()`, because `Shutdown()` ignores a "No" answer.
+- Auto-refresh in PACS waits while the window is minimized and runs when it is restored.
+- Message boxes in these windows need `this` as owner, because the main window can be the active one.
+
 ### Local Database Window
 - **Size column:** stored as `SizeBytes`. Older records are measured once by `BackfillSizes`.
 - **Del key:** handled in `PreviewKeyDown`, because the DataGrid consumes Delete and Enter before a `KeyDown` handler sees them.
 - **Delete:** runs off the UI thread and reports a failure instead of doing nothing. If the index cannot be updated, no files are deleted.
 - **Clear Database:** only on the toolbar, not in the row menu.
+- **Orphan cleanup:** `CleanOrphanDatabaseFolders` deletes study folders missing from the index. It skips folders being imported (`ImportingFolder`) and does nothing if the index is missing or unreadable.
 
 ### Shared Styles (`App.xaml`)
 - `ToolbarButton`: Borderless, 32 px high, gray hover. `PanelButton`: The same on a `#242424` fill, for buttons outside capsules. `ToolbarCapsule`: Group background `#242424`, radius 10.
@@ -549,7 +565,7 @@ oduli.py <study folder> --series-uid <uid> [--risc mic|mare] --prag <x>`.
 9. **Publishing and Self-Updater:**
 
    - **NEVER** push to GitHub or create a GitHub Release unless the user explicitly asks.
-   - **About Parsec Self-Updater (`Views\AboutWindow.xaml/.cs`, `Core\Services\AppUpdateService.cs`, `version.json`):** A **Check for Updates** button in `AboutWindow` checks GitHub (`cezarmaxim1/Parsec-Dicom-Viewer`) via `version.json` / GitHub Releases and downloads/installs the newer setup if accepted by the user. About 5 seconds after start, `AppUpdateService.CheckOnStartupAsync` (called from `MainWindow.OnWindowLoaded`) checks once and offers Install, Later (asks again at the next start), or Don't remind me (turns the startup check off; a checkbox in About turns it back on). The choice is saved in `%AppData%\Parsec\update_prefs.json`.
+   - **About Parsec Self-Updater (`Views\AboutWindow.xaml/.cs`, `Core\Services\AppUpdateService.cs`, `version.json`):** A **Check for Updates** button in `AboutWindow` checks GitHub (`cezarmaxim1/Parsec-Dicom-Viewer`) via `version.json` / GitHub Releases and downloads/installs the newer setup if accepted by the user. About 5 seconds after start, `AppUpdateService.CheckOnStartupAsync` (called from `MainWindow.OnWindowLoaded`) checks once and offers Install, Later (asks again at the next start), or Don't remind me (turns the startup check off; a checkbox in About turns it back on). The choice is saved in `%AppData%\Parsec\update_prefs.json`. If an import, transfer, or Lung Nodules run is active, `MainWindow.ConfirmExit` asks before the installer starts, because `Shutdown()` cannot be cancelled.
 
 ---
 

@@ -14,6 +14,12 @@ using System.Windows.Media;
 
 namespace OpenRadViewer.Core.Services;
 
+/// <summary>The user kept Parsec open because work was still running. Not an OperationCanceledException, which a download timeout also throws.</summary>
+public class UpdatePostponedException : Exception
+{
+    public UpdatePostponedException() : base("Update postponed. Install it when the running work has finished.") { }
+}
+
 public record UpdateCheckResult(
     bool IsUpdateAvailable,
     string LatestVersion,
@@ -274,7 +280,12 @@ public static class AppUpdateService
             var progress = new Progress<(double percent, string status)>(p => status.Text = p.status);
             try
             {
-                await DownloadAndInstallUpdateAsync(res.DownloadUrl, progress);
+                await DownloadAndInstallUpdateAsync(res.DownloadUrl, dlg, progress);
+            }
+            catch (UpdatePostponedException ex)
+            {
+                status.Text = ex.Message;
+                install.IsEnabled = later.IsEnabled = never.IsEnabled = true;
             }
             catch (Exception ex)
             {
@@ -286,8 +297,13 @@ public static class AppUpdateService
         dlg.ShowDialog();
     }
 
+    /// <summary>
+    /// Downloads the installer, starts it and closes Parsec. If work is still running it asks first, over owner;
+    /// a "No" throws <see cref="UpdatePostponedException"/> and nothing is installed.
+    /// </summary>
     public static async Task DownloadAndInstallUpdateAsync(
         string downloadUrl,
+        Window owner,
         IProgress<(double percent, string status)>? progress = null)
     {
         string tempFile = Path.Combine(Path.GetTempPath(), "Parsec_Setup_Update.exe");
@@ -331,6 +347,10 @@ public static class AppUpdateService
             }
         }
 
+        // Asked before the installer starts, because Shutdown cannot be cancelled and the installer closes Parsec too
+        var main = Application.Current.MainWindow as Views.MainWindow;
+        if (main != null && !main.ConfirmExit(owner)) throw new UpdatePostponedException();
+
         progress?.Report((100, "Launching installer..."));
 
         Process.Start(new ProcessStartInfo
@@ -340,6 +360,10 @@ public static class AppUpdateService
             UseShellExecute = true
         });
 
-        Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown());
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            if (main != null) main.IsExitConfirmed = true;
+            Application.Current.Shutdown();
+        });
     }
 }

@@ -152,6 +152,9 @@ public partial class LungNodulesQueueWindow : Window
 
     private bool IsRunning => _cts != null;
 
+    /// <summary>True while the queue works, also between two studies.</summary>
+    public static bool IsQueueRunning => _instance?.IsRunning == true;
+
     private void UpdateButtons()
     {
         bool anyWaiting = _jobs.Any(j => j.State == LungNodulesJobState.Waiting);
@@ -385,7 +388,8 @@ public partial class LungNodulesQueueWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (IsRunning)
+        // When Parsec closes, MainWindow has already asked and stopped RadAI
+        if (IsRunning && !RadAiService.IsStopped)
         {
             var answer = MessageBox.Show(this, "RadAI is still running. Stop it and close the queue?", "Lung Nodules",
                 MessageBoxButton.YesNo, MessageBoxImage.Question);

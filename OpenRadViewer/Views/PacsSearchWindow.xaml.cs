@@ -13,15 +13,24 @@ using OpenRadViewer.Core.Services;
 
 namespace OpenRadViewer.Views;
 
-public partial class PacsSearchWindow : Window
+public partial class PacsSearchWindow : Window, ICompanionWindow
 {
     public ObservableCollection<PacsStudyResult> FoundStudies { get; set; } = new();
     public ObservableCollection<PacsSeriesResult> SelectedStudySeries { get; set; } = new();
 
     private readonly MainWindow _mainWindow;
     private CancellationTokenSource? _activeCts;
+    private CancellationTokenSource? _searchCts; // The last search only, so closing the window never stops an import
     private bool _isResetting;
     private bool _isSearching;
+    private bool _isClosed;
+    private int _busyCount;
+
+    /// <summary>True while an import, a send to PACS, or a local deletion runs. Operations can overlap.</summary>
+    public bool IsBusy => _busyCount > 0;
+
+    /// <summary>Owner for messages shown after an await, when this window may already be closed.</summary>
+    private Window MessageOwner => _isClosed ? _mainWindow : this;
 
     public PacsSearchWindow(MainWindow mainWindow)
     {
@@ -57,6 +66,13 @@ public partial class PacsSearchWindow : Window
             {
                 OnSearchClicked(this, new RoutedEventArgs());
             }
+        };
+
+        // The server list can be edited from the main window while this one is open
+        Activated += (s, e) =>
+        {
+            var listed = CmbServerLocation.Items.OfType<ComboBoxItem>().Select(i => i.Tag).OfType<PacsServerConfig>();
+            if (!listed.SequenceEqual(PacsService.Instance.Settings.Servers)) PopulateServerLocations();
         };
     }
 
@@ -482,6 +498,8 @@ public partial class PacsSearchWindow : Window
 
     private async void OnSearchClicked(object sender, RoutedEventArgs e)
     {
+        if (_isClosed) return;
+
         var selectedItem = CmbServerLocation.SelectedItem as ComboBoxItem;
         bool isAllServers = selectedItem != null && selectedItem.Tag == null;
         List<PacsServerConfig> targetServers;
@@ -529,7 +547,7 @@ public partial class PacsSearchWindow : Window
 
         var filter = BuildSearchFilter();
         _activeCts?.Cancel();
-        _activeCts = new CancellationTokenSource();
+        _activeCts = _searchCts = new CancellationTokenSource();
         var ct = _activeCts.Token;
 
         var failedServers = new System.Collections.Concurrent.ConcurrentBag<(string Name, string Error)>();
@@ -967,6 +985,8 @@ public partial class PacsSearchWindow : Window
         Closed += (_, _) => DatabaseService.IndexFileChanged -= OnIndexFileChanged;
         Closed += (s, e) =>
         {
+            _isClosed = true;
+            _searchCts?.Cancel();
             _autoRefreshTimer?.Stop();
             _autoRefreshTimer = null;
             _modalityDebounceTimer?.Stop();
@@ -999,6 +1019,9 @@ public partial class PacsSearchWindow : Window
         {
             return;
         }
+
+        // While minimized the refresh waits, so it cannot slow down the viewer. It runs as soon as the window is restored.
+        if (_secondsUntilRefresh <= 1 && WindowState == WindowState.Minimized) return;
 
         _secondsUntilRefresh--;
         if (_secondsUntilRefresh > 0)
@@ -1216,7 +1239,7 @@ public partial class PacsSearchWindow : Window
 
         if (studyList.Count == 0)
         {
-            MessageBox.Show("Please select a PACS server.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Please select a PACS server.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1247,7 +1270,7 @@ public partial class PacsSearchWindow : Window
     {
         if (GridStudies.SelectedItem is not PacsStudyResult study)
         {
-            MessageBox.Show("Please select a study first.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Please select a study first.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1259,7 +1282,7 @@ public partial class PacsSearchWindow : Window
 
         if (selectedSeries.Count == 0)
         {
-            MessageBox.Show("Please select at least one series.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Please select at least one series.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1306,6 +1329,8 @@ public partial class PacsSearchWindow : Window
         _activeCts = new CancellationTokenSource();
         var ct = _activeCts.Token;
 
+        _busyCount++;
+        CompanionWindow.WorkStarted();
         try
         {
             for (int i = 0; i < count; i++)
@@ -1430,18 +1455,20 @@ public partial class PacsSearchWindow : Window
             }
 
             TxtTransferStatus.Text = $"Import finalizat: {imported}/{count} studii salvate în baza de date.";
-            // Success is shown in the status bar; only a partial import needs attention
-            if (imported < count)
-            {
-                MessageBox.Show(this, $"Doar {imported} din {count} studii au fost importate în baza de date locală.", "Import Bază de Date", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-
         }
         finally
         {
+            _busyCount--;
+            CompanionWindow.WorkEnded();
             PbTransfer.Visibility = Visibility.Collapsed;
             BtnImportToDb.IsEnabled = true;
             BtnDownloadAndOpen.IsEnabled = true;
+        }
+
+        // Success is shown in the status bar; only a partial import needs attention
+        if (imported < count)
+        {
+            MessageBox.Show(MessageOwner, $"Doar {imported} din {count} studii au fost importate în baza de date locală.", "Import Bază de Date", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1500,14 +1527,14 @@ public partial class PacsSearchWindow : Window
 
         if (activeStudy == null || activeStudy.Series.Count == 0)
         {
-            MessageBox.Show("No study is currently open in the viewer to send to PACS.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "No study is currently open in the viewer to send to PACS.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         var server = GetSelectedServer();
         if (server == null)
         {
-            MessageBox.Show("Please select a destination PACS server.", "Notice", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Please select a destination PACS server.", "Notice", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -1526,6 +1553,7 @@ public partial class PacsSearchWindow : Window
             : $"\nTotal images: {totalFiles}";
 
         var confirm = MessageBox.Show(
+            this,
             $"Are you sure you want to send the active study to PACS?\n\nPatient: {patName}\nSeries: {activeStudy.Series.Count}{sliceNote}\n\nDestination PACS: {server.Description} ({server.IpAddress}:{server.Port}, AE: {server.AeTitle})",
             "Confirm PACS C-STORE Export",
             MessageBoxButton.YesNo,
@@ -1547,24 +1575,32 @@ public partial class PacsSearchWindow : Window
             });
         });
 
+        string msg;
+        string title = "PACS Export Finished";
+        MessageBoxImage image;
+        _busyCount++;
+        CompanionWindow.WorkStarted();
         try
         {
             var result = await PacsService.Instance.SendStudyToPacsAsync(server, activeStudy, progress);
-            int succ = result.successCount;
-            int fail = result.failedCount;
-            string msg = result.message;
+            msg = result.message;
+            image = result.failedCount == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning;
             TxtTransferStatus.Text = msg;
-            MessageBox.Show(msg, "PACS Export Finished", MessageBoxButton.OK, fail == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
             TxtTransferStatus.Text = $"C-STORE Error: {ex.Message}";
-            MessageBox.Show($"Error sending to PACS: {ex.Message}", "PACS Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            msg = $"Error sending to PACS: {ex.Message}";
+            title = "PACS Export Error";
+            image = MessageBoxImage.Error;
         }
         finally
         {
+            _busyCount--;
+            CompanionWindow.WorkEnded();
             PbTransfer.Visibility = Visibility.Collapsed;
         }
+        MessageBox.Show(MessageOwner, msg, title, MessageBoxButton.OK, image);
     }
 
     private void OnSendStudyToPacsClicked(object sender, RoutedEventArgs e)
@@ -1578,7 +1614,7 @@ public partial class PacsSearchWindow : Window
         var activeSeries = activeVp?.OriginalSeries ?? activeVp?.CurrentSeries;
         if (activeSeries == null || activeSeries.Slices.Count == 0)
         {
-            MessageBox.Show("No active series is selected in the viewer.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "No active series is selected in the viewer.", "Notice", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -1597,6 +1633,7 @@ public partial class PacsSearchWindow : Window
             : $"{totalFiles} images";
 
         var confirm = MessageBox.Show(
+            this,
             $"Send active series '{activeSeries.SeriesDescription}' ({countText}) to {server.Description}?",
             "Export Series to PACS",
             MessageBoxButton.YesNo,
@@ -1617,24 +1654,31 @@ public partial class PacsSearchWindow : Window
             });
         });
 
+        string msg;
+        string title = "PACS Series Export";
+        var image = MessageBoxImage.Information;
+        _busyCount++;
+        CompanionWindow.WorkStarted();
         try
         {
             var result = await PacsService.Instance.SendSeriesToPacsAsync(server, activeSeries, progress);
-            int succ = result.successCount;
-            int fail = result.failedCount;
-            string msg = result.message;
+            msg = result.message;
             TxtTransferStatus.Text = msg;
-            MessageBox.Show(msg, "PACS Series Export", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             TxtTransferStatus.Text = $"C-STORE Error: {ex.Message}";
-            MessageBox.Show($"Error: {ex.Message}", "PACS Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            msg = $"Error: {ex.Message}";
+            title = "PACS Export Error";
+            image = MessageBoxImage.Error;
         }
         finally
         {
+            _busyCount--;
+            CompanionWindow.WorkEnded();
             PbTransfer.Visibility = Visibility.Collapsed;
         }
+        MessageBox.Show(MessageOwner, msg, title, MessageBoxButton.OK, image);
     }
 
     private async void OnEditNotesClicked(object sender, RoutedEventArgs e)
@@ -1643,6 +1687,7 @@ public partial class PacsSearchWindow : Window
         var hosts = ParsecPacsSyncService.GetNoteHosts(study.ServerId);
 
         study.PatientComments = await Task.Run(() => ParsecPacsSyncService.LoadLatestNoteAsync(study.StudyInstanceUid, study.PatientComments, hosts));
+        if (_isClosed) return;
 
         var dlg = new NotesEditDialog(study.DisplayPatientName, study.PatientComments) { Owner = this };
         if (dlg.ShowDialog() != true) return;
@@ -1652,7 +1697,7 @@ public partial class PacsSearchWindow : Window
         var status = await Task.Run(() => ParsecPacsSyncService.SaveUserNoteAsync(study.StudyInstanceUid, text, previous, hosts));
         if (status == NoteSaveStatus.LocalSaveFailed)
         {
-            MessageBox.Show(this, "Notița NU a fost salvată: baza de date locală nu a putut fi actualizată. Încercați din nou.", "Notițe", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(MessageOwner, "Notița NU a fost salvată: baza de date locală nu a putut fi actualizată. Încercați din nou.", "Notițe", MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
@@ -1662,7 +1707,7 @@ public partial class PacsSearchWindow : Window
             string detail = DatabaseService.GetRecord(study.StudyInstanceUid) != null
                 ? "Notița este salvată în baza de date locală, dar NU a ajuns în PACS: serverul nu răspunde.\n\nVa fi trimisă automat când serverul răspunde din nou, la următoarea deschidere a bazei de date sau reîmprospătare a listei."
                 : "Notița este salvată DOAR pe acest calculator și NU a ajuns în PACS: serverul nu răspunde.\n\nDeschideți notița și salvați-o din nou când serverul funcționează.";
-            MessageBox.Show(this, detail, "Notițe", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(MessageOwner, detail, "Notițe", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1791,11 +1836,21 @@ public partial class PacsSearchWindow : Window
             return;
 
         var uids = selected.Select(s => s.StudyInstanceUid).ToList();
-        await Task.Run(() =>
+        _busyCount++;
+        CompanionWindow.WorkStarted();
+        try
         {
-            var records = uids.Select(DatabaseService.GetRecord).Where(r => r != null).Select(r => r!).ToList();
-            DatabaseService.DeleteRecords(records);
-        });
+            await Task.Run(() =>
+            {
+                var records = uids.Select(DatabaseService.GetRecord).Where(r => r != null).Select(r => r!).ToList();
+                DatabaseService.DeleteRecords(records);
+            });
+        }
+        finally
+        {
+            _busyCount--;
+            CompanionWindow.WorkEnded();
+        }
 
         int deleted = 0;
         foreach (var study in selected)

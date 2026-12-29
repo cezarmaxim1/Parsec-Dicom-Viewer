@@ -261,7 +261,8 @@ public partial class LungNodulesWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (_cts != null)
+        // When Parsec closes, MainWindow has already asked and stopped RadAI
+        if (_cts != null && !RadAiService.IsStopped)
         {
             var answer = MessageBox.Show(this, "RadAI is still running. Stop it and close?", "Lung Nodules",
                 MessageBoxButton.YesNo, MessageBoxImage.Question);
